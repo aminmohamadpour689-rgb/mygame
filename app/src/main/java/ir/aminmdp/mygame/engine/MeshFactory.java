@@ -1,35 +1,46 @@
 package ir.aminmdp.mygame.engine;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Arrays;
 
 /** Builds procedural meshes with position, normal and vertex color. */
 public final class MeshFactory {
 
     private MeshFactory() {}
 
-    /** Small growable mesh builder. */
+    /** Small growable mesh builder backed by primitive arrays (no boxing on world build). */
     public static class Builder {
-        public final List<Float> v = new ArrayList<>();
-        public final List<Short> idx = new ArrayList<>();
+        private float[] v = new float[9 * 512];
+        private int vn = 0;      // floats stored
+        private short[] idx = new short[3 * 1024];
+        private int in = 0;      // shorts stored
 
-        public int vertex(float x, float y, float z, float nx, float ny, float nz, float r, float g, float b) {
-            v.add(x); v.add(y); v.add(z);
-            v.add(nx); v.add(ny); v.add(nz);
-            v.add(r); v.add(g); v.add(b);
-            return v.size() / 9 - 1;
+        public int vertexCount() { return vn / 9; }
+
+        private void ensureVertices(int add) {
+            if (vn + add > v.length) v = Arrays.copyOf(v, Math.max(v.length * 2, vn + add));
         }
 
-        public void tri(int a, int b, int c) { idx.add((short) a); idx.add((short) b); idx.add((short) c); }
+        private void ensureIndices(int add) {
+            if (in + add > idx.length) idx = Arrays.copyOf(idx, Math.max(idx.length * 2, in + add));
+        }
+
+        public int vertex(float x, float y, float z, float nx, float ny, float nz, float r, float g, float b) {
+            ensureVertices(9);
+            v[vn++] = x; v[vn++] = y; v[vn++] = z;
+            v[vn++] = nx; v[vn++] = ny; v[vn++] = nz;
+            v[vn++] = r; v[vn++] = g; v[vn++] = b;
+            return vn / 9 - 1;
+        }
+
+        public void tri(int a, int b, int c) {
+            ensureIndices(3);
+            idx[in++] = (short) a; idx[in++] = (short) b; idx[in++] = (short) c;
+        }
 
         public void quad(int a, int b, int c, int d) { tri(a, b, c); tri(a, c, d); }
 
         public Mesh build() {
-            float[] fv = new float[v.size()];
-            for (int i = 0; i < fv.length; i++) fv[i] = v.get(i);
-            short[] si = new short[idx.size()];
-            for (int i = 0; i < si.length; i++) si[i] = idx.get(i);
-            return new Mesh(fv, si);
+            return new Mesh(Arrays.copyOf(v, vn), Arrays.copyOf(idx, in));
         }
     }
 
@@ -135,7 +146,7 @@ public final class MeshFactory {
         java.nio.ShortBuffer ib = src.indices;
         fb.position(0);
         ib.position(0);
-        int base = dst.v.size() / 9;
+        int base = dst.vertexCount();
         for (int i = 0; i < src.vertexCount; i++) {
             int o = i * 9;
             float x = fb.get(o), y = fb.get(o + 1), z = fb.get(o + 2);
@@ -151,7 +162,8 @@ public final class MeshFactory {
             if (nl > 1e-5f) { tnx /= nl; tny /= nl; tnz /= nl; }
             dst.vertex(vx, vy, vz, tnx, tny, tnz, cr * ar, cg * ag, cb * ab);
         }
-        for (int i = 0; i < src.indexCount; i++) dst.idx.add((short) (base + ib.get(i)));
+        dst.ensureIndices(src.indexCount);
+        for (int i = 0; i < src.indexCount; i++) dst.idx[dst.in++] = (short) (base + ib.get(i));
     }
 
     /** Quad in clip space for the sky shader: x,y in [-1,1]. */

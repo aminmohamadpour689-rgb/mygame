@@ -70,13 +70,9 @@ public final class JoystickView extends View {
                 }
                 knobX = cx + dx;
                 knobY = cy + dy;
-                float nx = dist > 0f ? dx / radius : 0f;
-                float ny = dist > 0f ? dy / radius : 0f;
-                if (dist > radius) {
-                    float k = radius / dist;
-                    nx *= k;
-                    ny *= k;
-                }
+                // dx/dy are already clamped to the ring, so the normalized vector keeps full speed there
+                float nx = radius > 0f ? dx / radius : 0f;
+                float ny = radius > 0f ? dy / radius : 0f;
                 if (listener != null) listener.onMove(nx, ny);
                 invalidate();
                 return true;

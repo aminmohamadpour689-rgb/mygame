@@ -4,10 +4,10 @@ package ir.aminmdp.mygame;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
@@ -73,6 +73,7 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
     private LinearLayout catchCard;
     private TextView catchName, catchRarity, catchWeight, catchValue, catchXp;
 
+    private long lastReelSfx = 0L;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable hudTicker = new Runnable() {
         @Override
@@ -150,15 +151,22 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
     @Override
     protected void onResume() {
         super.onResume();
+        if (sound != null) sound.setPaused(false);
         gameView.onResume();
+        if (inGame) {
+            ui.removeCallbacks(hudTicker);
+            ui.post(hudTicker);
+        }
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         resetTouchControls();
+        ui.removeCallbacks(hudTicker);
         gameView.queueEvent(() -> renderer.getLogic().releaseInputs());
         gameView.onPause();
+        if (sound != null) sound.setPaused(true);
         state.save(this);
     }
 
@@ -412,6 +420,9 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
             HorizontalScrollView hsv = new HorizontalScrollView(this);
             hsv.setHorizontalScrollBarEnabled(false);
             LinearLayout chips = row();
+            if (selChallenge < 0 || selChallenge >= Definitions.CHALLENGES.length || state.challengeClaimed[selChallenge]) {
+                selChallenge = firstOpenChallenge();
+            }
             for (int i = 0; i < Definitions.CHALLENGES.length; i++) {
                 if (state.challengeClaimed[i]) continue;
                 final int id = i;
@@ -428,9 +439,7 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
                 });
                 chips.addView(chip);
             }
-            if (selChallenge < 0 || state.challengeClaimed[selChallenge]) {
-                selChallenge = firstOpenChallenge();
-            }
+            if (selChallenge >= Definitions.CHALLENGES.length) selChallenge = -1;
             if (chips.getChildCount() == 0) {
                 chips.addView(Ui.text(this, "All challenges are complete!", 12f, Ui.GREEN, false));
                 selChallenge = -1;
@@ -914,7 +923,7 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         powerBar.setLayoutParams(plp);
         powerRow.addView(powerBar);
         bottom.addView(powerRow);
-        powerRow.setVisibility(View.INVISIBLE);
+        powerRow.setVisibility(View.GONE);
 
         fightRow = col();
         tensionView = new TensionView(this);
@@ -924,7 +933,7 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         hudTensionLabel.setGravity(Gravity.CENTER);
         fightRow.addView(hudTensionLabel);
         bottom.addView(fightRow);
-        fightRow.setVisibility(View.INVISIBLE);
+        fightRow.setVisibility(View.GONE);
 
         int bottomW = Math.max(Ui.dp(this, 220), Math.min(Ui.dp(this, 420), screenW - Ui.dp(this, 300)));
         FrameLayout.LayoutParams blp2 = new FrameLayout.LayoutParams(bottomW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -1057,10 +1066,20 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         }
 
         boolean aiming = ph == GameLogic.PH_AIM;
-        powerRow.setVisibility(aiming ? View.VISIBLE : View.INVISIBLE);
+        powerRow.setVisibility(aiming ? View.VISIBLE : View.GONE);
         if (aiming) powerBar.setProgress(Math.round(l.aimPower * 100));
         boolean fight = ph == GameLogic.PH_FIGHT;
-        fightRow.setVisibility(fight ? View.VISIBLE : View.INVISIBLE);
+        fightRow.setVisibility(fight ? View.VISIBLE : View.GONE);
+        // short reel ticks while the button is held give audio feedback on the pull
+        if (fight && l.reelHeld) {
+            long now = SystemClock.uptimeMillis();
+            if (now - lastReelSfx > 150L) {
+                lastReelSfx = now;
+                sound.play(SoundEngine.SFX_REEL);
+            }
+        } else {
+            lastReelSfx = 0L;
+        }
         boolean reelWasShown = reelBtn.getVisibility() == View.VISIBLE;
         reelBtn.setVisibility(fight ? View.VISIBLE : View.INVISIBLE);
         if (!fight && reelWasShown) {
@@ -1178,7 +1197,11 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         c.addView(stats);
         c.addView(gap(12));
         LinearLayout actions = row();
-        TextView again = Ui.button(this, "FISH AGAIN", false, v -> startFishing(s.mode, s.location, s.challengeId));
+        final boolean challengeClosed = s.mode == Definitions.MODE_CHALLENGE && s.challengeId >= 0
+                && (state.challengeClaimed[s.challengeId] || s.challengeDone);
+        final int againMode = challengeClosed ? Definitions.MODE_FREE : s.mode;
+        final int againChallenge = challengeClosed ? -1 : s.challengeId;
+        TextView again = Ui.button(this, challengeClosed ? "FREE FISHING" : "FISH AGAIN", false, v -> startFishing(againMode, s.location, againChallenge));
         again.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f));
         actions.addView(again);
         actions.addView(hgap(10));

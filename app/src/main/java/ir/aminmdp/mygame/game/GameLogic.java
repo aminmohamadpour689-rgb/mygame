@@ -212,6 +212,8 @@ public class GameLogic {
         this.summary = null;
         this.aimPower = 0f;
         this.aimYaw = 0f;
+        this.lostT = 0f;
+        this.lostReason = "";
         this.tension = 0f;
         this.reelHeld = false;
         this.bobberDip = 0f;
@@ -459,9 +461,10 @@ public class GameLogic {
         Definitions.FishSpecies sp = Definitions.FISH[spId];
         Fish f = new Fish();
         f.species = spId;
+        // spawn the interested fish a short distance away so the wait stays snappy
         double a = rnd.nextDouble() * Math.PI * 2;
-        float fx = bobberX + (float) Math.cos(a) * 7f;
-        float fz = bobberZ + (float) Math.sin(a) * 7f;
+        float fx = bobberX + (float) Math.cos(a) * 4.5f;
+        float fz = bobberZ + (float) Math.sin(a) * 4.5f;
         float fr = (float) Math.sqrt(fx * fx + (fz + 3f) * (fz + 3f));
         if (fr > FISH_R) { float k = FISH_R / fr; fx *= k; fz = (fz + 3f) * k - 3f; }
         f.x = fx;
@@ -477,9 +480,19 @@ public class GameLogic {
         f.timer = 0f;
         f.wiggle = 4f + rnd.nextFloat() * 3f;
         f.phase = rnd.nextFloat() * 6.28f;
+        // keep the school bounded: drop the oldest idle fish before adding a new one
+        if (fish.size() >= 18) {
+            for (int i = 0; i < fish.size(); i++) {
+                Fish old = fish.get(i);
+                if (old != target && (old.state == FS_WANDER || old.state == FS_FLEE)) {
+                    fish.remove(i);
+                    break;
+                }
+            }
+        }
         fish.add(f);
         target = f;
-        nibbleTime = 1.4f + rnd.nextFloat() * 1.6f;
+        nibbleTime = 1.0f + rnd.nextFloat() * 1.2f;
     }
 
     private static float clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -591,13 +604,17 @@ public class GameLogic {
                 updateFight(dt, st);
                 break;
             case PH_CAUGHT:
-                updateCaught(dt);
+                updateCaught(dt, st);
                 break;
             case PH_LOST:
                 lostT += dt;
                 if (lostT > 1.5f) {
                     phase = PH_IDLE;
                     phaseTime = 0f;
+                    aimPower = 0f;
+                    aimYaw = 0f;
+                    rodBend = 0f;
+                    resetBobberReady();
                 }
                 break;
             case PH_IDLE:
@@ -748,7 +765,7 @@ public class GameLogic {
                 target.state = FS_HOOKED;
                 phase = PH_BITE;
                 phaseTime = 0f;
-                biteMax = 1.5f * eqHookFactor;
+                biteMax = 2.0f * eqHookFactor;
                 biteWindow = biteMax;
                 bobberDip = 0.28f;
                 emit(EVT_BITE, sp.name);
@@ -945,7 +962,7 @@ public class GameLogic {
         emit(EVT_CATCH, info);
     }
 
-    private void updateCaught(float dt) {
+    private void updateCaught(float dt, GameState st) {
         caughtT += dt;
         rodBend = Math.max(0f, rodBend - dt * 0.8f);
         if (target != null) {
@@ -962,6 +979,14 @@ public class GameLogic {
             if (target != null) {
                 fish.remove(target);
                 target = null;
+            }
+            // finish a challenge as soon as its goal is met instead of waiting out the timer
+            if (mode == Definitions.MODE_CHALLENGE && challengeId >= 0 && !st.challengeClaimed[challengeId]) {
+                Definitions.ChallengeDef ch = Definitions.CHALLENGES[challengeId];
+                if (st.challengeProgress(challengeId) >= ch.goal) {
+                    endSession(st, false);
+                    return;
+                }
             }
             phase = PH_IDLE;
             phaseTime = 0f;

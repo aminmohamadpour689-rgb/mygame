@@ -23,7 +23,7 @@ public class SoundEngine {
     private volatile boolean running = false;
     private volatile float musicVol = 0.7f, sfxVol = 0.8f;
     private volatile float rain = 0f;
-    private volatile boolean inWater = false;
+    private volatile boolean paused = false;
 
     private static class Voice {
         int type;
@@ -59,8 +59,13 @@ public class SoundEngine {
                         .setTransferMode(AudioTrack.MODE_STREAM)
                         .build();
                 track.play();
+                if (paused) track.pause();
                 short[] buf = new short[BLOCK];
                 while (running) {
+                    if (paused) {
+                        try { Thread.sleep(20); } catch (InterruptedException ignored) {}
+                        continue;
+                    }
                     render(buf);
                     if (track != null) track.write(buf, 0, BLOCK);
                 }
@@ -90,7 +95,19 @@ public class SoundEngine {
     }
 
     public void setRain(float r) { rain = clamp(r); }
-    public void setInWater(boolean b) { inWater = b; }
+
+    /** Pauses or resumes audio output (used when the app goes to the background). */
+    public void setPaused(boolean p) {
+        paused = p;
+        AudioTrack t = track;
+        try {
+            if (t != null) {
+                if (p) t.pause();
+                else t.play();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
 
     public void play(int type) {
         synchronized (voices) {
@@ -145,6 +162,7 @@ public class SoundEngine {
     private void render(short[] out) {
         float mVol = musicVol, sVol = sfxVol, rainAmt = rain;
         float stepInc = 1f / RATE;
+        synchronized (voices) {
         for (int i = 0; i < BLOCK; i++) {
             float s = 0f;
 
@@ -173,7 +191,7 @@ public class SoundEngine {
             waterLp += (n - waterLp) * 0.08f;
             tAmbient += stepInc;
             float swell = 0.55f + 0.45f * (float) Math.sin(tAmbient * 0.9f) * (float) Math.sin(tAmbient * 0.31f + 1.3f);
-            float amb = windLp * 0.55f * swell + waterLp * (inWater ? 0.22f : 0.08f) * swell;
+            float amb = windLp * 0.55f * swell + waterLp * 0.08f * swell;
             s += amb * 0.55f * sVol;
 
             // ---------- rain
@@ -202,16 +220,15 @@ public class SoundEngine {
             }
 
             // ---------- sfx voices
-            synchronized (voices) {
-                for (Voice v : voices) {
-                    if (!v.active) continue;
-                    s += voiceSample(v, stepInc) * sVol;
-                }
+            for (Voice v : voices) {
+                if (!v.active) continue;
+                s += voiceSample(v, stepInc) * sVol;
             }
 
             if (s > 1f) s = 1f;
             if (s < -1f) s = -1f;
             out[i] = (short) (s * 30000f);
+        }
         }
     }
 

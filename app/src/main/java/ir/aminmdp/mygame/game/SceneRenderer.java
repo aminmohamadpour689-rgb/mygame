@@ -168,10 +168,10 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
     private static final String VS_POINT =
             "precision mediump float;\n" +
             "uniform mat4 uMVP; uniform float uSize;\n" +
-            "attribute vec3 aPos; attribute vec4 aColor; varying vec4 vColor;\n" +
+            "attribute vec3 aPos; attribute vec4 aColor; attribute float aSize; varying vec4 vColor;\n" +
             "void main(){\n" +
             "  gl_Position = uMVP * vec4(aPos, 1.0);\n" +
-            "  gl_PointSize = clamp(uSize * 6.0 / max(gl_Position.w, 0.1), 1.0, 64.0);\n" +
+            "  gl_PointSize = clamp(uSize * aSize * 6.0 / max(gl_Position.w, 0.1), 1.0, 64.0);\n" +
             "  vColor = aColor;\n" +
             "}\n";
 
@@ -197,11 +197,24 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
     private static final int MAX_PARTICLES = 360;
     private static final float DAY_LENGTH = 300f;
 
+    // constant palette tables (kept static so the render loop does not allocate per frame)
+    private static final float[] ZEN_DAY = {0.16f, 0.40f, 0.80f};
+    private static final float[] HOR_DAY = {0.70f, 0.85f, 0.95f};
+    private static final float[] ZEN_NIGHT = {0.015f, 0.025f, 0.075f};
+    private static final float[] HOR_NIGHT = {0.055f, 0.090f, 0.18f};
+    private static final float[] ZEN_SET = {0.26f, 0.28f, 0.58f};
+    private static final float[] HOR_SET = {0.98f, 0.52f, 0.28f};
+    private static final float[][] OVERCAST = {{0.42f, 0.46f, 0.52f}, {0.62f, 0.66f, 0.70f}};
+    private static final float[] SUN_WARM = {1.0f, 0.58f, 0.32f};
+    private static final float[] SUN_WHITE = {1.0f, 0.95f, 0.86f};
+    private static final float[] MOON_COL = {0.24f, 0.32f, 0.58f};
+
     private final GameLogic logic;
     private Listener listener;
     private SoundEngine sound;
     private GameState state;
     private boolean menuMode = true;
+    private boolean glReady = false;   // GL programs and base meshes exist
     private float pointScale = 2.5f;
     private int quality = 1;
 
@@ -288,13 +301,23 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
     }
 
     public void setLocation(int loc) {
+        if (!glReady) {
+            // called from the UI before the GL surface exists: remember it for onSurfaceCreated
+            curLoc = loc;
+            if (!logic.active) logic.prepareMenuSchool(state, loc);
+            return;
+        }
         if (loc == curLoc && terrainMesh != null) return;
         buildLocation(loc);
         if (!logic.active) logic.prepareMenuSchool(state, loc);
     }
 
     public void startSession(int mode, int loc, int challengeId) {
-        if (loc != curLoc) buildLocation(loc);
+        if (!glReady) {
+            curLoc = loc;
+        } else if (loc != curLoc) {
+            buildLocation(loc);
+        }
         menuMode = false;
         dayTime = 0f;
         weather = Definitions.LOCATIONS[loc].weatherDefault;
@@ -333,6 +356,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         GLES20.glBindAttribLocation(p, 0, "aPos");
         GLES20.glBindAttribLocation(p, 1, "aNormal");
         GLES20.glBindAttribLocation(p, 2, "aColor");
+        GLES20.glBindAttribLocation(p, 3, "aSize");
         GLES20.glLinkProgram(p);
         java.nio.IntBuffer ok = java.nio.IntBuffer.allocate(1);
         GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok);
@@ -404,9 +428,10 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         skyBuffer = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         skyBuffer.put(MeshFactory.fullscreenQuad());
         skyBuffer.position(0);
-        pointBuffer = ByteBuffer.allocateDirect(MAX_PARTICLES * 7 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        pointBuffer = ByteBuffer.allocateDirect(MAX_PARTICLES * 8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         lineBuffer = ByteBuffer.allocateDirect(64 * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
 
+        glReady = true;
         buildLocation(curLoc);
         // keep an active fishing session when the GL surface is recreated (resume after background)
         if (!logic.active) logic.prepareMenuSchool(state, curLoc);
@@ -484,7 +509,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         MeshFactory.Builder vb = new MeshFactory.Builder();
         Random r = new Random(100 + locId);
         int treeTries = (int) (170 * loc.trees);
-        for (int i = 0; i < treeTries && vb.v.size() < 54000; i++) {
+        for (int i = 0; i < treeTries && vb.vertexCount() < 6000; i++) {
             double a = r.nextDouble() * Math.PI * 2;
             float rad = 37f + r.nextFloat() * 46f;
             float x = (float) (Math.cos(a) * rad);
@@ -512,7 +537,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
                     fr * 1.1f, fg * 1.1f, fb * 1.1f);
         }
         int rockTries = 70;
-        for (int i = 0; i < rockTries && vb.v.size() < 56000; i++) {
+        for (int i = 0; i < rockTries && vb.vertexCount() < 6222; i++) {
             double a = r.nextDouble() * Math.PI * 2;
             float rad = 35f + r.nextFloat() * 30f;
             float x = (float) (Math.cos(a) * rad);
@@ -530,7 +555,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         }
         // reeds along the shoreline
         int reedClusters = 26;
-        for (int i = 0; i < reedClusters && vb.v.size() < 57000; i++) {
+        for (int i = 0; i < reedClusters && vb.vertexCount() < 6333; i++) {
             double a = r.nextDouble() * Math.PI * 2;
             float rad = 33.6f + r.nextFloat() * 2.0f;
             float cxr = (float) (Math.cos(a) * rad), czr = (float) (Math.sin(a) * rad) - 3f;
@@ -556,7 +581,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         }
         // lily pads floating near the shore
         int lilyCount = loc.snow > 0.6f ? 0 : 26;
-        for (int i = 0; i < lilyCount && vb.v.size() < 59000; i++) {
+        for (int i = 0; i < lilyCount && vb.vertexCount() < 6555; i++) {
             double a = r.nextDouble() * Math.PI * 2;
             float rad = 27.5f + r.nextFloat() * 4.2f;
             float lx = (float) (Math.cos(a) * rad), lz = (float) (Math.sin(a) * rad) - 3f;
@@ -683,27 +708,20 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         }
 
         // sky colors
-        float[] zenDay = {0.16f, 0.40f, 0.80f};
-        float[] horDay = {0.70f, 0.85f, 0.95f};
-        float[] zenNight = {0.015f, 0.025f, 0.075f};
-        float[] horNight = {0.055f, 0.090f, 0.18f};
-        float[] zenSet = {0.26f, 0.28f, 0.58f};
-        float[] horSet = {0.98f, 0.52f, 0.28f};
         for (int i = 0; i < 3; i++) {
-            zenith[i] = zenNight[i] + (zenDay[i] - zenNight[i]) * dayFactor;
-            horizon[i] = horNight[i] + (horDay[i] - horNight[i]) * dayFactor;
+            zenith[i] = ZEN_NIGHT[i] + (ZEN_DAY[i] - ZEN_NIGHT[i]) * dayFactor;
+            horizon[i] = HOR_NIGHT[i] + (HOR_DAY[i] - HOR_NIGHT[i]) * dayFactor;
         }
         float glow = horizonGlow * (0.35f + 0.65f * dayFactor);
         for (int i = 0; i < 3; i++) {
-            horizon[i] += (horSet[i] - horizon[i]) * glow * 0.78f;
-            zenith[i] += (zenSet[i] - zenith[i]) * glow * 0.30f;
+            horizon[i] += (HOR_SET[i] - horizon[i]) * glow * 0.78f;
+            zenith[i] += (ZEN_SET[i] - zenith[i]) * glow * 0.30f;
         }
         // clouds and rain darken the sky
         float cb = 0.28f + 0.72f * dayFactor;
-        float[][] over = {{0.42f, 0.46f, 0.52f}, {0.62f, 0.66f, 0.70f}};
         for (int i = 0; i < 3; i++) {
-            zenith[i] += (over[0][i] * cb - zenith[i]) * cloudiness * 0.88f;
-            horizon[i] += (over[1][i] * cb - horizon[i]) * cloudiness * 0.80f;
+            zenith[i] += (OVERCAST[0][i] * cb - zenith[i]) * cloudiness * 0.88f;
+            horizon[i] += (OVERCAST[1][i] * cb - horizon[i]) * cloudiness * 0.80f;
         }
         float rk = rainAmt * cb * 0.55f;
         for (int i = 0; i < 3; i++) {
@@ -714,16 +732,13 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         cloudLight = cb;
 
         // lighting
-        float[] sunWarm = {1.0f, 0.58f, 0.32f};
-        float[] sunWhite = {1.0f, 0.95f, 0.86f};
-        float[] moonCol = {0.24f, 0.32f, 0.58f};
         float wSun = smoothstep(0.02f, 0.42f, se);
         float lightDim = 1f - cloudiness * 0.5f - rainAmt * 0.22f;
         if (dayFactor > 0.12f) {
             for (int i = 0; i < 3; i++) {
                 lightDir[i] = sunDir[i];
-                float warm = sunWhite[i] + (sunWarm[i] - sunWhite[i]) * (1f - wSun);
-                sunCol[i] = (moonCol[i] * (1 - dayFactor) + warm * dayFactor) * Math.max(0.08f, lightDim);
+                float warm = SUN_WHITE[i] + (SUN_WARM[i] - SUN_WHITE[i]) * (1f - wSun);
+                sunCol[i] = (MOON_COL[i] * (1 - dayFactor) + warm * dayFactor) * Math.max(0.08f, lightDim);
                 float ambDay = (i == 0 ? 0.36f : (i == 1 ? 0.40f : 0.46f));
                 float ambNight = (i == 0 ? 0.11f : (i == 1 ? 0.14f : 0.24f));
                 ambCol[i] = (ambNight + (ambDay - ambNight) * dayFactor) * (1f - cloudiness * 0.22f);
@@ -731,7 +746,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         } else {
             for (int i = 0; i < 3; i++) {
                 lightDir[i] = moonDir[i];
-                sunCol[i] = moonCol[i] * Math.max(0.15f, 1f - cloudiness * 0.4f);
+                sunCol[i] = MOON_COL[i] * Math.max(0.15f, 1f - cloudiness * 0.4f);
                 ambCol[i] = i == 0 ? 0.11f : (i == 1 ? 0.14f : 0.24f);
             }
         }
@@ -757,7 +772,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
                 float rx = camEye[0] + (rnd.nextFloat() - 0.5f) * 46f;
                 float rz = camEye[2] - 8f + (rnd.nextFloat() - 0.5f) * 46f;
                 spawnParticle(rx, 11f + rnd.nextFloat() * 5f, rz, 0.4f, -17f - rnd.nextFloat() * 4f, 0f,
-                        1.1f, 0f, 0.72f, 0.80f, 0.94f, 0.42f, 0.45f);
+                        1.1f, 0.16f, 0.72f, 0.80f, 0.94f, 0.42f, 0.45f);
             }
         }
     }
@@ -772,9 +787,9 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
             lookAtTarget(0f, 1.5f, -7f);
             fovDeg = 55f;
         } else {
-            // third-person camera behind the angler on the dock
+            // over-the-shoulder third-person camera so the angler does not hide the bobber
             float px = logic.playerX, pz = logic.playerZ;
-            float ex = px * 0.72f, ey = 2.55f + (float) Math.sin(time * 1.1f) * 0.015f, ez = pz + 2.9f;
+            float ex = px * 0.72f + 1.05f, ey = 3.15f + (float) Math.sin(time * 1.1f) * 0.015f, ez = pz + 3.2f;
             float ax, ay, az;
             if (logic.phase == GameLogic.PH_FIGHT && logic.target != null) {
                 ax = logic.target.x; ay = 0.35f; az = logic.target.z;
@@ -793,7 +808,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
             if (logic.phase == GameLogic.PH_FIGHT || logic.phase == GameLogic.PH_CAUGHT) k = 0.62f;
             float baseZ = pz - 23f;
             camEye[0] = ex; camEye[1] = ey; camEye[2] = ez;
-            lookAtTarget(px * 0.5f + ax * k, 0.55f + (ay - 0.55f) * k, baseZ + (az - baseZ) * k);
+            lookAtTarget(px * 0.55f + ax * k - 0.22f, 0.45f + (ay - 0.45f) * k, baseZ + (az - baseZ) * k);
             fovDeg = logic.phase == GameLogic.PH_FIGHT ? 56f : 58f;
         }
         proj.copyFrom(Mat4.perspective((float) Math.toRadians(fovDeg), aspect, 0.12f, 420f));
@@ -939,11 +954,9 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
     private void onLogicEvent(int type, Object data) {
         switch (type) {
             case GameLogic.EVT_CAST:
-                android.util.Log.i("FishingGame", "EVT_CAST");
                 if (sound != null) sound.play(SoundEngine.SFX_CAST);
                 break;
             case GameLogic.EVT_LAND:
-                android.util.Log.i("FishingGame", "EVT_LAND");
                 spawnSplash(logic.bobberX, logic.bobberZ, 16, 1.0f);
                 if (sound != null) sound.play(SoundEngine.SFX_SPLASH);
                 break;
@@ -952,12 +965,10 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
                 if (sound != null) sound.play(SoundEngine.SFX_NIBBLE);
                 break;
             case GameLogic.EVT_BITE:
-                android.util.Log.i("FishingGame", "EVT_BITE");
                 spawnSplash(logic.bobberX, logic.bobberZ, 12, 0.9f);
                 if (sound != null) sound.play(SoundEngine.SFX_BITE);
                 break;
             case GameLogic.EVT_HOOK:
-                android.util.Log.i("FishingGame", "EVT_HOOK");
                 spawnSplash(logic.bobberX, logic.bobberZ, 14, 1.2f);
                 if (sound != null) sound.play(SoundEngine.SFX_HOOK);
                 break;
@@ -966,17 +977,14 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
                 if (sound != null) sound.play(SoundEngine.SFX_DASH);
                 break;
             case GameLogic.EVT_CATCH:
-                android.util.Log.i("FishingGame", "EVT_CATCH");
                 if (logic.target != null) spawnSplash(logic.target.jumpX, logic.target.jumpZ, 26, 1.6f);
                 if (sound != null) sound.play(SoundEngine.SFX_CATCH);
                 break;
             case GameLogic.EVT_RETRIEVE:
-                android.util.Log.i("FishingGame", "EVT_RETRIEVE");
                 spawnSplash(logic.bobberX, logic.bobberZ, 4, 0.35f);
                 if (sound != null) sound.play(SoundEngine.SFX_REEL);
                 break;
             case GameLogic.EVT_LOST:
-                android.util.Log.i("FishingGame", "EVT_LOST: " + data);
                 String reason = String.valueOf(data);
                 if (sound != null) sound.play(reason.startsWith("The line") ? SoundEngine.SFX_BREAK : SoundEngine.SFX_LOST);
                 break;
@@ -1129,7 +1137,8 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
     }
 
     private void drawBobber(int p) {
-        if (!menuMode && (logic.phase == GameLogic.PH_IDLE || logic.phase == GameLogic.PH_OVER)) return;
+        if (menuMode) return;
+        if (logic.phase == GameLogic.PH_IDLE || logic.phase == GameLogic.PH_OVER) return;
         if (logic.phase == GameLogic.PH_FIGHT || logic.phase == GameLogic.PH_CAUGHT || logic.phase == GameLogic.PH_LOST) return;
         float bx = bobberRenderX(), by = bobberRenderY(), bz = bobberRenderZ();
         tmpModel.copyFrom(Mat4.multiply(Mat4.translation(bx, by, bz), Mat4.scale(0.30f, 0.30f, 0.30f)));
@@ -1285,6 +1294,10 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         float rpx, rpz, ramp;
         if ((logic.phase == GameLogic.PH_FIGHT || logic.phase == GameLogic.PH_CAUGHT) && logic.target != null) {
             rpx = logic.target.x; rpz = logic.target.z; ramp = 1.9f;
+        } else if (menuMode && !logic.fish.isEmpty()) {
+            // menu ambience: ripples follow a swimming fish instead of sitting still
+            GameLogic.Fish f = logic.fish.get(0);
+            rpx = f.x; rpz = f.z; ramp = 0.7f;
         } else {
             rpx = logic.bobberX; rpz = logic.bobberZ;
             ramp = logic.phase == GameLogic.PH_BITE ? 1.7f : 1.0f;
@@ -1305,7 +1318,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         for (int i = 0; i < MAX_PARTICLES && count < MAX_PARTICLES; i++) {
             if (plife[i] <= 0f) continue;
             float a = pa[i] * Math.min(1f, plife[i] / (pmax[i] * 0.4f));
-            pointBuffer.put(px[i]).put(py[i]).put(pz[i]).put(pcr[i]).put(pcg[i]).put(pcb[i]).put(a);
+            pointBuffer.put(px[i]).put(py[i]).put(pz[i]).put(pcr[i]).put(pcg[i]).put(pcb[i]).put(a).put(psz[i]);
             count++;
         }
         if (count == 0) return;
@@ -1317,14 +1330,18 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         GLES20.glUniformMatrix4fv(ptMVP, 1, false, vp.m, 0);
         GLES20.glUniform1f(ptSize, 16f * pointScale);
         GLES20.glEnableVertexAttribArray(0);
-        GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, 7 * 4, pointBuffer);
-        // aColor is bound to location 2 in program()
+        GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, 8 * 4, pointBuffer);
+        // aColor and aSize are bound to locations 2 and 3 in program()
         GLES20.glEnableVertexAttribArray(2);
         pointBuffer.position(3);
-        GLES20.glVertexAttribPointer(2, 4, GLES20.GL_FLOAT, false, 7 * 4, pointBuffer);
+        GLES20.glVertexAttribPointer(2, 4, GLES20.GL_FLOAT, false, 8 * 4, pointBuffer);
+        GLES20.glEnableVertexAttribArray(3);
+        pointBuffer.position(7);
+        GLES20.glVertexAttribPointer(3, 1, GLES20.GL_FLOAT, false, 8 * 4, pointBuffer);
         pointBuffer.position(0);
         GLES20.glDrawArrays(GLES20.GL_POINTS, 0, count);
         GLES20.glDisableVertexAttribArray(2);
+        GLES20.glDisableVertexAttribArray(3);
         GLES20.glDepthMask(true);
         GLES20.glDisable(GLES20.GL_BLEND);
     }
