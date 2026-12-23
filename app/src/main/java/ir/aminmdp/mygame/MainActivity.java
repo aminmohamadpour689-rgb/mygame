@@ -237,15 +237,6 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         return rootF;
     }
 
-    private TextView headerBack(String title) {
-        LinearLayout r = row();
-        TextView back = Ui.smallButton(this, "< Back", v -> showMainMenu());
-        r.addView(back);
-        r.addView(hgap(12));
-        r.addView(Ui.title(this, title, 20f));
-        return (TextView) r; // not used as text; return type trick avoided below
-    }
-
     private void addHeader(LinearLayout c, String title) {
         LinearLayout r = row();
         TextView back = Ui.smallButton(this, "< Back", v -> showMainMenu());

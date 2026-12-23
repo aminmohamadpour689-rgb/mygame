@@ -128,19 +128,25 @@ public class GameState {
 
     private static JSONArray toArray(boolean[] a) {
         JSONArray r = new JSONArray();
-        for (boolean b : a) r.put(b);
+        for (boolean b : a) {
+            try { r.put(b); } catch (Exception ignored) {}
+        }
         return r;
     }
 
     private static JSONArray toArray(int[] a) {
         JSONArray r = new JSONArray();
-        for (int b : a) r.put(b);
+        for (int b : a) {
+            try { r.put(b); } catch (Exception ignored) {}
+        }
         return r;
     }
 
     private static JSONArray toArray(float[] a) {
         JSONArray r = new JSONArray();
-        for (float b : a) r.put(b);
+        for (float b : a) {
+            try { r.put(b); } catch (Exception ignored) {}
+        }
         return r;
     }
 

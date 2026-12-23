@@ -305,9 +305,9 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         int sh = GLES20.glCreateShader(type);
         GLES20.glShaderSource(sh, src);
         GLES20.glCompileShader(sh);
-        int[] ok = new int[1];
+        java.nio.IntBuffer ok = java.nio.IntBuffer.allocate(1);
         GLES20.glGetShaderiv(sh, GLES20.GL_COMPILE_STATUS, ok);
-        if (ok[0] == 0) {
+        if (ok.get(0) == 0) {
             String log = GLES20.glGetShaderInfoLog(sh);
             GLES20.glDeleteShader(sh);
             throw new RuntimeException("Shader compile failed: " + log);
@@ -325,9 +325,9 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         GLES20.glBindAttribLocation(p, 1, "aNormal");
         GLES20.glBindAttribLocation(p, 2, "aColor");
         GLES20.glLinkProgram(p);
-        int[] ok = new int[1];
+        java.nio.IntBuffer ok = java.nio.IntBuffer.allocate(1);
         GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok);
-        if (ok[0] == 0) {
+        if (ok.get(0) == 0) {
             String log = GLES20.glGetProgramInfoLog(p);
             GLES20.glDeleteProgram(p);
             throw new RuntimeException("Program link failed: " + log);
