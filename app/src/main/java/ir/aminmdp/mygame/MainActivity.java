@@ -156,9 +156,26 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
     @Override
     protected void onPause() {
         super.onPause();
+        resetTouchControls();
         gameView.queueEvent(() -> renderer.getLogic().releaseInputs());
         gameView.onPause();
         state.save(this);
+    }
+
+    /** Clears held-input visuals so the joystick and reel button do not stay stuck. */
+    private void resetTouchControls() {
+        if (joystick != null) joystick.reset();
+        setReelPressed(false);
+    }
+
+    private void setReelPressed(boolean pressed) {
+        if (reelBtn == null) return;
+        reelBtn.setPressed(pressed);
+        if (pressed) {
+            reelBtn.setBackground(Ui.oval(0xFF2AA0EE, 0xCCFFFFFF, 3f, this));
+        } else {
+            reelBtn.setBackground(Ui.oval(0xEE1769A8, 0x88FFFFFF, 2.5f, this));
+        }
     }
 
     @Override
@@ -291,8 +308,12 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
     private void showMainMenu() {
         inGame = false;
         ui.removeCallbacks(hudTicker);
+        final int menuLoc = state.unlockedLocations[selLoc] ? selLoc : 0;
         gameView.queueEvent(() -> {
-            if (!renderer.getLogic().active) renderer.setMenuMode(true);
+            if (!renderer.getLogic().active) {
+                renderer.setLocation(menuLoc);
+                renderer.setMenuMode(true);
+            }
         });
 
         LinearLayout c = col();
@@ -500,6 +521,11 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         actions.addView(start);
         c.addView(actions);
 
+        // update the 3D background preview for the selected location
+        final int previewLoc = state.unlockedLocations[selLoc] ? selLoc : 0;
+        gameView.queueEvent(() -> {
+            if (!renderer.getLogic().active) renderer.setLocation(previewLoc);
+        });
         setScreen(wrapPanel(c, frac, 620f), SCREEN_PLAY);
     }
 
@@ -916,15 +942,13 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         reelBtn.setOnTouchListener((v, e) -> {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    v.setPressed(true);
-                    reelBtn.setBackground(Ui.oval(0xFF2AA0EE, 0xCCFFFFFF, 3f, this));
+                    setReelPressed(true);
                     gameView.queueEvent(() -> renderer.getLogic().setReelHeld(true));
                     sound.play(SoundEngine.SFX_REEL);
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    v.setPressed(false);
-                    reelBtn.setBackground(Ui.oval(0xEE1769A8, 0x88FFFFFF, 2.5f, this));
+                    setReelPressed(false);
                     gameView.queueEvent(() -> renderer.getLogic().setReelHeld(false));
                     return true;
                 default:
@@ -976,7 +1000,11 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         hudLayer.setVisibility(View.VISIBLE);
         catchCard.setVisibility(View.INVISIBLE);
         hudBanner.setVisibility(View.INVISIBLE);
-        gameView.queueEvent(() -> renderer.startSession(mode, loc, challengeId));
+        resetTouchControls();
+        gameView.queueEvent(() -> {
+            if (renderer.getLogic().active) renderer.stopSession();
+            renderer.startSession(mode, loc, challengeId);
+        });
         ui.removeCallbacks(hudTicker);
         ui.post(hudTicker);
         sound.play(SoundEngine.SFX_CLICK);
@@ -1032,11 +1060,20 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         powerRow.setVisibility(aiming ? View.VISIBLE : View.INVISIBLE);
         if (aiming) powerBar.setProgress(Math.round(l.aimPower * 100));
         boolean fight = ph == GameLogic.PH_FIGHT;
-        fightRow.setVisibility(fight ? View.VISIBLE : (ph == GameLogic.PH_CAUGHT ? View.INVISIBLE : View.INVISIBLE));
+        fightRow.setVisibility(fight ? View.VISIBLE : View.INVISIBLE);
+        boolean reelWasShown = reelBtn.getVisibility() == View.VISIBLE;
         reelBtn.setVisibility(fight ? View.VISIBLE : View.INVISIBLE);
+        if (!fight && reelWasShown) {
+            setReelPressed(false);
+            gameView.queueEvent(() -> renderer.getLogic().setReelHeld(false));
+        }
         boolean canMove = inGame && ph == GameLogic.PH_IDLE;
+        boolean joyWasShown = joystick.getVisibility() == View.VISIBLE;
         joystick.setVisibility(canMove ? View.VISIBLE : View.INVISIBLE);
-        if (!canMove) gameView.queueEvent(() -> renderer.getLogic().setMoveInput(0f, 0f));
+        if (!canMove && joyWasShown) {
+            joystick.reset();
+            gameView.queueEvent(() -> renderer.getLogic().setMoveInput(0f, 0f));
+        }
         if (fight) {
             tensionView.setValues(l.tension, l.fightProgress(), true);
             int t = Math.round(l.tension);
@@ -1076,6 +1113,7 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
             case GameLogic.EVT_END:
                 if (data instanceof GameLogic.Summary) {
                     inGame = false;
+                    resetTouchControls();
                     ui.removeCallbacks(hudTicker);
                     hudLayer.setVisibility(View.GONE);
                     persist();

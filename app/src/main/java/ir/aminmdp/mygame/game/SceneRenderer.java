@@ -408,7 +408,8 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         lineBuffer = ByteBuffer.allocateDirect(64 * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
 
         buildLocation(curLoc);
-        logic.prepareMenuSchool(state, curLoc);
+        // keep an active fishing session when the GL surface is recreated (resume after background)
+        if (!logic.active) logic.prepareMenuSchool(state, curLoc);
     }
 
     @Override

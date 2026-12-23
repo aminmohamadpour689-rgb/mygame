@@ -30,6 +30,15 @@ public final class JoystickView extends View {
         knob.setColor(0xAAFFFFFF);
     }
 
+    /** Moves the knob back to the center without sending input. */
+    public void reset() {
+        active = false;
+        knobX = cx;
+        knobY = cy;
+        if (listener != null) listener.onMove(0f, 0f);
+        invalidate();
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         cx = w / 2f;
