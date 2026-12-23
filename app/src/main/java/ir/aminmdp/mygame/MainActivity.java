@@ -1,3 +1,5 @@
+
+
 package ir.aminmdp.mygame;
 
 import android.content.Context;
@@ -6,7 +8,9 @@ import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -20,6 +24,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -32,6 +37,7 @@ import ir.aminmdp.mygame.game.GameLogic;
 import ir.aminmdp.mygame.game.GameState;
 import ir.aminmdp.mygame.game.Definitions;
 import ir.aminmdp.mygame.game.SceneRenderer;
+import ir.aminmdp.mygame.ui.JoystickView;
 import ir.aminmdp.mygame.ui.TensionView;
 import ir.aminmdp.mygame.ui.Ui;
 
@@ -60,6 +66,7 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
     // HUD views
     private TextView hudTitle, hudObjective, hudTimer, hudMoney, hudHint, hudBanner, hudTensionLabel;
     private TensionView tensionView;
+    private JoystickView joystick;
     private ProgressBar powerBar;
     private LinearLayout powerRow, fightRow;
     private TextView reelBtn, leaveBtn;
@@ -112,6 +119,19 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
 
         selLoc = firstUnlockedLocation();
         selChallenge = firstOpenChallenge();
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (inGame) {
+                    leaveFishing();
+                } else if (screenId != SCREEN_MAIN) {
+                    showMainMenu();
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
+        });
         showMainMenu();
     }
 
@@ -136,6 +156,7 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
     @Override
     protected void onPause() {
         super.onPause();
+        gameView.queueEvent(() -> renderer.getLogic().releaseInputs());
         gameView.onPause();
         state.save(this);
     }
@@ -146,17 +167,6 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         ui.removeCallbacksAndMessages(null);
         state.save(this);
         if (sound != null) sound.release();
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (inGame) {
-            leaveFishing();
-        } else if (screenId != SCREEN_MAIN) {
-            showMainMenu();
-        } else {
-            super.onBackPressed();
-        }
     }
 
     // ------------------------------------------------------------------ helpers
@@ -177,18 +187,27 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
 
     private void vibrate(int ms) {
         try {
-            Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-            if (v != null && v.hasVibrator()) v.vibrate(ms);
+            VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+            if (vm == null) return;
+            Vibrator v = vm.getDefaultVibrator();
+            if (v.hasVibrator()) v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
         } catch (Exception ignored) {
         }
     }
 
     private void setScreen(View v, int id) {
+        boolean changed = (id != screenId);
         screenId = id;
         uiLayer.removeAllViews();
-        uiLayer.addView(v, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        uiLayer.addView(v, lp);
         uiLayer.setVisibility(View.VISIBLE);
         hudLayer.setVisibility(View.GONE);
+        if (changed) {
+            v.setAlpha(0f);
+            v.setTranslationY(Ui.dp(this, 14));
+            v.animate().alpha(1f).translationY(0f).setDuration(180).start();
+        }
     }
 
     private LinearLayout col() {
@@ -829,7 +848,8 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         info.addView(hudTitle);
         info.addView(hudObjective);
         info.addView(hudTimer);
-        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(Math.min(Ui.dp(this, 360), screenW - Ui.dp(this, 150)), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
         ilp.setMargins(Ui.dp(this, 14), Ui.dp(this, 12), 0, 0);
         hudLayer.addView(info, ilp);
 
@@ -846,7 +866,7 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         hudBanner.setShadowLayer(8f, 0f, 3f, 0xDD000000);
         hudBanner.setGravity(Gravity.CENTER);
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        blp.setMargins(0, Ui.dp(this, 74), 0, 0);
+        blp.setMargins(0, Ui.dp(this, 112), 0, 0);
         hudLayer.addView(hudBanner, blp);
         hudBanner.setVisibility(View.INVISIBLE);
 
@@ -880,7 +900,8 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         bottom.addView(fightRow);
         fightRow.setVisibility(View.INVISIBLE);
 
-        FrameLayout.LayoutParams blp2 = new FrameLayout.LayoutParams(Ui.dp(this, 340), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        int bottomW = Math.max(Ui.dp(this, 220), Math.min(Ui.dp(this, 420), screenW - Ui.dp(this, 300)));
+        FrameLayout.LayoutParams blp2 = new FrameLayout.LayoutParams(bottomW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         blp2.setMargins(0, 0, 0, Ui.dp(this, 14));
         hudLayer.addView(bottom, blp2);
 
@@ -912,11 +933,18 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         });
         reelBtn.setVisibility(View.INVISIBLE);
 
-        // leave button
+        // leave button (top-left, below the info panel)
         leaveBtn = Ui.smallButton(this, "LEAVE", v -> leaveFishing());
-        FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
-        llp.setMargins(Ui.dp(this, 18), 0, 0, Ui.dp(this, 20));
+        FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        llp.setMargins(Ui.dp(this, 14), Ui.dp(this, 96), 0, 0);
         hudLayer.addView(leaveBtn, llp);
+
+        // movement joystick (bottom-left)
+        joystick = new JoystickView(this, (x, z) -> gameView.queueEvent(() -> renderer.getLogic().setMoveInput(x, z)));
+        int joySize = Ui.dp(this, 118);
+        FrameLayout.LayoutParams jlp = new FrameLayout.LayoutParams(joySize, joySize, Gravity.BOTTOM | Gravity.START);
+        jlp.setMargins(Ui.dp(this, 18), 0, 0, Ui.dp(this, 22));
+        hudLayer.addView(joystick, jlp);
 
         // catch card
         catchCard = col();
@@ -959,7 +987,18 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         sound.play(SoundEngine.SFX_CLICK);
         gameView.queueEvent(() -> {
             GameLogic l = renderer.getLogic();
-            if (l.active) l.endSession(state, false);
+            if (l.active) {
+                l.endSession(state, false);
+            } else {
+                runOnUiThread(() -> {
+                    if (!inGame) return;
+                    inGame = false;
+                    ui.removeCallbacks(hudTicker);
+                    hudLayer.setVisibility(View.GONE);
+                    persist();
+                    showMainMenu();
+                });
+            }
         });
     }
 
@@ -995,6 +1034,9 @@ public class MainActivity extends AppCompatActivity implements SceneRenderer.Lis
         boolean fight = ph == GameLogic.PH_FIGHT;
         fightRow.setVisibility(fight ? View.VISIBLE : (ph == GameLogic.PH_CAUGHT ? View.INVISIBLE : View.INVISIBLE));
         reelBtn.setVisibility(fight ? View.VISIBLE : View.INVISIBLE);
+        boolean canMove = inGame && ph == GameLogic.PH_IDLE;
+        joystick.setVisibility(canMove ? View.VISIBLE : View.INVISIBLE);
+        if (!canMove) gameView.queueEvent(() -> renderer.getLogic().setMoveInput(0f, 0f));
         if (fight) {
             tensionView.setValues(l.tension, l.fightProgress(), true);
             int t = Math.round(l.tension);

@@ -50,7 +50,8 @@ public class GameView extends GLSurfaceView {
             case MotionEvent.ACTION_MOVE:
                 if (tracking) {
                     float lx = x, ly = y;
-                    queueEvent(() -> renderer.getLogic().onTouchMove(lx, ly, getWidth(), getHeight()));
+                    int w = getWidth(), h = getHeight();
+                    queueEvent(() -> renderer.getLogic().onTouchMove(lx, ly, w, h));
                 }
                 break;
             case MotionEvent.ACTION_UP:

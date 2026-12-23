@@ -7,6 +7,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -101,6 +102,22 @@ public final class Ui {
         }
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), bg, null));
         b.setOnClickListener(click);
+        b.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    v.animate().cancel();
+                    v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(70).start();
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.animate().cancel();
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(110).start();
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
         return b;
     }
 
@@ -116,6 +133,22 @@ public final class Ui {
         Drawable bg = gradient(0xFF254A66, 0xFF15304A, 10f, 0x44FFFFFF, 1f, c);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), bg, null));
         b.setOnClickListener(click);
+        b.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    v.animate().cancel();
+                    v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(70).start();
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.animate().cancel();
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(110).start();
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
         return b;
     }
 

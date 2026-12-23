@@ -29,6 +29,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
     // ---------------------------------------------------------------- shaders
 
     private static final String VS_MAIN =
+            "precision mediump float;\n" +
             "uniform mat4 uMVP; uniform mat4 uModel; uniform vec3 uCamPos;\n" +
             "uniform vec3 uLightDir; uniform vec3 uSunColor; uniform vec3 uAmbient;\n" +
             "uniform vec3 uColorMul; uniform float uEmit;\n" +
@@ -55,6 +56,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
             "}\n";
 
     private static final String VS_FISH =
+            "precision mediump float;\n" +
             "uniform mat4 uMVP; uniform mat4 uModel; uniform vec3 uCamPos;\n" +
             "uniform vec3 uLightDir; uniform vec3 uSunColor; uniform vec3 uAmbient;\n" +
             "uniform vec3 uColorMul; uniform float uEmit;\n" +
@@ -77,6 +79,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
             "}\n";
 
     private static final String VS_SKY =
+            "precision highp float;\n" +
             "attribute vec2 aPos; varying vec2 vNdc;\n" +
             "void main(){ vNdc = aPos; gl_Position = vec4(aPos, 0.999, 1.0); }\n";
 
@@ -113,6 +116,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
             "}\n";
 
     private static final String VS_WATER =
+            "precision mediump float;\n" +
             "uniform mat4 uMVP; uniform vec3 uCamPos; uniform float uTime;\n" +
             "attribute vec3 aPos;\n" +
             "varying vec3 vWorld; varying vec3 vNormal; varying float vFog;\n" +
@@ -135,6 +139,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
             "varying vec3 vWorld; varying vec3 vNormal; varying float vFog;\n" +
             "uniform vec3 uCamPos, uSunDir, uSunColor, uAmbient, uHorizon, uWaterDeep, uWaterShallow, uFogColor;\n" +
             "uniform float uFogStart, uFogDensity, uTime, uRain;\n" +
+            "uniform vec2 uRipplePos; uniform float uRippleAmt;\n" +
             "void main(){\n" +
             "  vec3 N = normalize(vNormal);\n" +
             "  vec3 V = normalize(uCamPos - vWorld);\n" +
@@ -147,6 +152,9 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
             "  float ndh = max(dot(N, H), 0.0);\n" +
             "  float spec = pow(ndh, 220.0) * 2.0 + pow(ndh, 26.0) * 0.14;\n" +
             "  vec3 col = mix(base, uHorizon, fres * 0.8) + uSunColor * spec;\n" +
+            "  float rd = length(vWorld.xz - uRipplePos);\n" +
+            "  float ring = sin(rd * 8.0 - uTime * 5.0) * exp(-rd * 0.85);\n" +
+            "  col += (uSunColor * 0.55 + vec3(0.22)) * ring * uRippleAmt * smoothstep(0.08, 0.4, rd);\n" +
             "  if (uRain > 0.01) {\n" +
             "    float rip = sin(vWorld.x * 7.0 + uTime * 9.0) * sin(vWorld.z * 6.3 - uTime * 8.0);\n" +
             "    col += vec3(0.12) * max(rip, 0.0) * uRain;\n" +
@@ -158,6 +166,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
             "}\n";
 
     private static final String VS_POINT =
+            "precision mediump float;\n" +
             "uniform mat4 uMVP; uniform float uSize;\n" +
             "attribute vec3 aPos; attribute vec4 aColor; varying vec4 vColor;\n" +
             "void main(){\n" +
@@ -175,6 +184,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
             "}\n";
 
     private static final String VS_LINE =
+            "precision mediump float;\n" +
             "uniform mat4 uMVP; attribute vec3 aPos;\n" +
             "void main(){ gl_Position = uMVP * vec4(aPos, 1.0); }\n";
 
@@ -200,7 +210,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
     private int mMVP, mModel, mCamPos, mLightDir, mSunColor, mAmbient, mColorMul, mEmit, mFogColor, mFogStart, mFogDensity;
     private int fMVP, fModel, fCamPos, fLightDir, fSunColor, fAmbient, fColorMul, fEmit, fPhase, fWiggle, fFogColor, fFogStart, fFogDensity;
     private int sForward, sRight, sUp, sTanHalfFov, sAspect, sTime, sNight, sCloud, sZenith, sHorizon, sSunDir, sSunColor, sMoonDir, sCloudColor;
-    private int wMVP, wModel, wCamPos, wTime, wSunDir, wSunColor, wAmbient, wHorizon, wWaterDeep, wWaterShallow, wFogColor, wFogStart, wFogDensity, wRain;
+    private int wMVP, wModel, wCamPos, wTime, wSunDir, wSunColor, wAmbient, wHorizon, wWaterDeep, wWaterShallow, wFogColor, wFogStart, wFogDensity, wRain, wRipplePos, wRippleAmt;
     private int ptMVP, ptSize, lnMVP, lnColor;
     private int aMainPos, aMainNormal, aMainColor, aFishPos, aFishNormal, aFishColor, aSkyPos, aWaterPos, aPointPos, aPointColor, aLinePos;
 
@@ -273,9 +283,8 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
     }
 
     public void setQuality(int q) {
-        quality = q;
-        this.quality = q;
-        state.quality = q;
+        quality = (int) clamp(q, 0, 2);
+        state.quality = quality;
     }
 
     public void setLocation(int loc) {
@@ -373,6 +382,8 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         wHorizon = ul(pWater, "uHorizon"); wWaterDeep = ul(pWater, "uWaterDeep"); wWaterShallow = ul(pWater, "uWaterShallow");
         wFogColor = ul(pWater, "uFogColor"); wFogStart = ul(pWater, "uFogStart"); wFogDensity = ul(pWater, "uFogDensity");
         wRain = ul(pWater, "uRain");
+        wRipplePos = ul(pWater, "uRipplePos");
+        wRippleAmt = ul(pWater, "uRippleAmt");
 
         pPoint = program(VS_POINT, FS_POINT);
         ptMVP = ul(pPoint, "uMVP"); ptSize = ul(pPoint, "uSize");
@@ -468,7 +479,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
                     }
                 });
 
-        // vegetation: trees and rocks merged into one mesh
+        // vegetation: trees, rocks, reeds and lily pads merged into one mesh
         MeshFactory.Builder vb = new MeshFactory.Builder();
         Random r = new Random(100 + locId);
         int treeTries = (int) (170 * loc.trees);
@@ -516,6 +527,51 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
             float rr = loc.rock[0] * tone, rg = loc.rock[1] * tone, rb = loc.rock[2] * tone;
             MeshFactory.append(vb, sphere, m, rr + (0.9f - rr) * sn, rg + (0.93f - rg) * sn, rb + (0.96f - rb) * sn);
         }
+        // reeds along the shoreline
+        int reedClusters = 26;
+        for (int i = 0; i < reedClusters && vb.v.size() < 57000; i++) {
+            double a = r.nextDouble() * Math.PI * 2;
+            float rad = 33.6f + r.nextFloat() * 2.0f;
+            float cxr = (float) (Math.cos(a) * rad), czr = (float) (Math.sin(a) * rad) - 3f;
+            if (Math.abs(cxr) < 4f && czr > 1f && czr < 23f) continue; // keep the dock area clear
+            int stalks = 3 + r.nextInt(3);
+            for (int s = 0; s < stalks; s++) {
+                float x = cxr + (r.nextFloat() - 0.5f) * 0.9f;
+                float z = czr + (r.nextFloat() - 0.5f) * 0.9f;
+                float base = terrainHeight(x, z, loc);
+                if (base < -0.4f) continue;
+                float hgt = 1.2f + r.nextFloat() * 1.3f;
+                float tone = 0.75f + r.nextFloat() * 0.35f;
+                float snowK = 1f - loc.snow * 0.55f;
+                MeshFactory.append(vb, cone,
+                        Mat4.multiply(Mat4.translation(x, base + hgt * 0.5f, z), Mat4.scale(0.14f, hgt, 0.14f)),
+                        0.40f * tone * snowK, 0.52f * tone * snowK, 0.20f * tone * snowK);
+                if (r.nextFloat() < 0.35f) {
+                    MeshFactory.append(vb, MeshFactory.cylinder(5),
+                            Mat4.multiply(Mat4.translation(x, base + hgt * 0.92f, z), Mat4.scale(0.10f, 0.28f, 0.10f)),
+                            0.34f, 0.24f, 0.14f);
+                }
+            }
+        }
+        // lily pads floating near the shore
+        int lilyCount = loc.snow > 0.6f ? 0 : 26;
+        for (int i = 0; i < lilyCount && vb.v.size() < 59000; i++) {
+            double a = r.nextDouble() * Math.PI * 2;
+            float rad = 27.5f + r.nextFloat() * 4.2f;
+            float lx = (float) (Math.cos(a) * rad), lz = (float) (Math.sin(a) * rad) - 3f;
+            if (Math.abs(lx) < 3f && lz > 2f && lz < 20f) continue;
+            float pad = 0.55f + r.nextFloat() * 0.55f;
+            float tone = 0.8f + r.nextFloat() * 0.35f;
+            Mat4 lm = Mat4.multiply(Mat4.translation(lx, 0.045f, lz),
+                    Mat4.multiply(Mat4.rotY(r.nextFloat() * 6.28f), Mat4.scale(pad, 0.03f, pad)));
+            MeshFactory.append(vb, MeshFactory.cylinder(8), lm, 0.16f * tone, 0.38f * tone, 0.16f * tone);
+            if (r.nextFloat() < 0.22f) {
+                float fs = 0.14f + r.nextFloat() * 0.08f;
+                MeshFactory.append(vb, sphere,
+                        Mat4.multiply(Mat4.translation(lx, 0.10f, lz), Mat4.scale(fs, fs * 0.7f, fs)),
+                        0.95f, 0.72f, 0.82f);
+            }
+        }
         vegMesh = vb.build();
 
         // dock
@@ -559,12 +615,12 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         if (dt < 0f) dt = 0f;
         if (dt > 0.05f) dt = 0.05f;
         time += dt;
+        logic.bobberBob = time;
 
         updateEnvironment(dt);
 
         if (logic.active) {
             logic.update(dt, state);
-            if (rainAmt > 0.05f) updateWeatherSound();
         } else {
             logic.updateMenuAmbient(dt);
             attractT += dt;
@@ -579,10 +635,6 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
     }
 
     private float lastFrameTime = 0f;
-
-    private void updateWeatherSound() {
-        // rain ambience is driven through SoundEngine.setRain each frame
-    }
 
     private void updateEnvironment(float dt) {
         Definitions.LocationDef loc = Definitions.LOCATIONS[curLoc];
@@ -719,14 +771,16 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
             lookAtTarget(0f, 1.5f, -7f);
             fovDeg = 55f;
         } else {
-            float ex = 0f, ey = 2.08f + (float) Math.sin(time * 1.1f) * 0.015f, ez = 16.0f;
+            // third-person camera behind the angler on the dock
+            float px = logic.playerX, pz = logic.playerZ;
+            float ex = px * 0.72f, ey = 2.55f + (float) Math.sin(time * 1.1f) * 0.015f, ez = pz + 2.9f;
             float ax, ay, az;
             if (logic.phase == GameLogic.PH_FIGHT && logic.target != null) {
                 ax = logic.target.x; ay = 0.35f; az = logic.target.z;
             } else if (logic.phase == GameLogic.PH_CAUGHT && logic.target != null) {
                 ax = logic.target.x; ay = logic.target.y * 0.6f + 0.5f; az = logic.target.z;
             } else if (logic.phase == GameLogic.PH_CAST) {
-                float t = Math.min(1f, logic.castTime / logic.castDur);
+                float t = Math.min(1f, logic.castTime / Math.max(0.01f, logic.castDur));
                 ax = logic.castFromX + (logic.bobberX - logic.castFromX) * t;
                 ay = 0.3f;
                 az = logic.castFromZ + (logic.bobberZ - logic.castFromZ) * t;
@@ -736,8 +790,9 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
             // blend between straight ahead and the action point
             float k = logic.phase == GameLogic.PH_IDLE || logic.phase == GameLogic.PH_AIM ? 0.35f : 0.55f;
             if (logic.phase == GameLogic.PH_FIGHT || logic.phase == GameLogic.PH_CAUGHT) k = 0.62f;
+            float baseZ = pz - 23f;
             camEye[0] = ex; camEye[1] = ey; camEye[2] = ez;
-            lookAtTarget(ax * k, 0.55f + (ay - 0.55f) * k, -7f + (az + 7f) * k);
+            lookAtTarget(px * 0.5f + ax * k, 0.55f + (ay - 0.55f) * k, baseZ + (az - baseZ) * k);
             fovDeg = logic.phase == GameLogic.PH_FIGHT ? 56f : 58f;
         }
         proj.copyFrom(Mat4.perspective((float) Math.toRadians(fovDeg), aspect, 0.12f, 420f));
@@ -775,16 +830,36 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
     }
 
     private float[] rodBase() {
+        // right hand of the angler, rotated with the player heading
+        float yaw = logic.playerYaw;
+        float c = (float) Math.cos(yaw), s = (float) Math.sin(yaw);
+        float lx = 0.32f, lz = -0.27f;
+        float wx = lx * c - lz * s;
+        float wz = lx * s + lz * c;
+        float bob = Math.abs((float) Math.sin(logic.walkPhase)) * 0.045f * logic.walkAmt;
         return new float[]{
-                camEye[0] + camRight[0] * 0.42f - camUp[0] * 0.34f + camFwd[0] * 0.55f,
-                camEye[1] + camRight[1] * 0.42f - camUp[1] * 0.34f + camFwd[1] * 0.55f,
-                camEye[2] + camRight[2] * 0.42f - camUp[2] * 0.34f + camFwd[2] * 0.55f
+                logic.playerX + wx,
+                GameLogic.DOCK_TOP_Y + 1.28f + bob,
+                logic.playerZ + wz
         };
     }
 
     private float[] rodDir() {
-        float yaw = logic.phase == GameLogic.PH_AIM ? logic.aimYaw * 0.7f : logic.aimYaw * 0.15f;
-        float pitch = 0.72f + (logic.phase == GameLogic.PH_AIM ? logic.aimPower * 0.28f : 0f);
+        float yaw = 0f;
+        float pitch = 0.72f;
+        if (logic.phase == GameLogic.PH_AIM) {
+            yaw = logic.aimYaw * 0.7f;
+            pitch = 0.72f + logic.aimPower * 0.28f;
+        } else if (logic.phase == GameLogic.PH_CAST) {
+            // fast forward swish while the bobber flies
+            float t = clamp(logic.castTime / Math.max(0.01f, logic.castDur), 0f, 1f);
+            yaw = logic.aimYaw * 0.5f;
+            pitch = 0.42f + (float) Math.sin(Math.PI * Math.min(1f, t * 1.25f)) * 0.95f;
+        } else if (logic.phase == GameLogic.PH_CAUGHT) {
+            pitch = 0.92f;
+        } else if (logic.phase == GameLogic.PH_FIGHT) {
+            pitch = 0.62f;
+        }
         float dx = camFwd[0] + camRight[0] * yaw + camUp[0] * pitch;
         float dy = camFwd[1] + camRight[1] * yaw + camUp[1] * pitch;
         float dz = camFwd[2] + camRight[2] * yaw + camUp[2] * pitch;
@@ -863,9 +938,11 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
     private void onLogicEvent(int type, Object data) {
         switch (type) {
             case GameLogic.EVT_CAST:
+                android.util.Log.i("FishingGame", "EVT_CAST");
                 if (sound != null) sound.play(SoundEngine.SFX_CAST);
                 break;
             case GameLogic.EVT_LAND:
+                android.util.Log.i("FishingGame", "EVT_LAND");
                 spawnSplash(logic.bobberX, logic.bobberZ, 16, 1.0f);
                 if (sound != null) sound.play(SoundEngine.SFX_SPLASH);
                 break;
@@ -874,10 +951,12 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
                 if (sound != null) sound.play(SoundEngine.SFX_NIBBLE);
                 break;
             case GameLogic.EVT_BITE:
+                android.util.Log.i("FishingGame", "EVT_BITE");
                 spawnSplash(logic.bobberX, logic.bobberZ, 12, 0.9f);
                 if (sound != null) sound.play(SoundEngine.SFX_BITE);
                 break;
             case GameLogic.EVT_HOOK:
+                android.util.Log.i("FishingGame", "EVT_HOOK");
                 spawnSplash(logic.bobberX, logic.bobberZ, 14, 1.2f);
                 if (sound != null) sound.play(SoundEngine.SFX_HOOK);
                 break;
@@ -886,10 +965,17 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
                 if (sound != null) sound.play(SoundEngine.SFX_DASH);
                 break;
             case GameLogic.EVT_CATCH:
+                android.util.Log.i("FishingGame", "EVT_CATCH");
                 if (logic.target != null) spawnSplash(logic.target.jumpX, logic.target.jumpZ, 26, 1.6f);
                 if (sound != null) sound.play(SoundEngine.SFX_CATCH);
                 break;
+            case GameLogic.EVT_RETRIEVE:
+                android.util.Log.i("FishingGame", "EVT_RETRIEVE");
+                spawnSplash(logic.bobberX, logic.bobberZ, 4, 0.35f);
+                if (sound != null) sound.play(SoundEngine.SFX_REEL);
+                break;
             case GameLogic.EVT_LOST:
+                android.util.Log.i("FishingGame", "EVT_LOST: " + data);
                 String reason = String.valueOf(data);
                 if (sound != null) sound.play(reason.startsWith("The line") ? SoundEngine.SFX_BREAK : SoundEngine.SFX_LOST);
                 break;
@@ -962,7 +1048,8 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         Mat4 lamp = Mat4.multiply(Mat4.translation(1.28f, 2.95f, 6.3f), Mat4.scale(0.26f, 0.34f, 0.26f));
         drawMesh(pMain, mMVP, mModel, mColorMul, mEmit, box, lamp, 1.0f, 0.82f, 0.45f, lanternEmit);
 
-        // bobber + rod
+        // angler, rod and bobber
+        if (!menuMode) drawPlayer(pMain);
         drawBobber(pMain);
         if (!menuMode) drawRod(pMain);
 
@@ -981,7 +1068,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         drawParticles();
 
         // fishing line
-        if (!menuMode) drawLine();
+        if (!menuMode && logic.phase != GameLogic.PH_IDLE) drawLine();
     }
 
     private void drawSky() {
@@ -1041,6 +1128,7 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
     }
 
     private void drawBobber(int p) {
+        if (!menuMode && (logic.phase == GameLogic.PH_IDLE || logic.phase == GameLogic.PH_OVER)) return;
         if (logic.phase == GameLogic.PH_FIGHT || logic.phase == GameLogic.PH_CAUGHT || logic.phase == GameLogic.PH_LOST) return;
         float bx = bobberRenderX(), by = bobberRenderY(), bz = bobberRenderZ();
         tmpModel.copyFrom(Mat4.multiply(Mat4.translation(bx, by, bz), Mat4.scale(0.30f, 0.30f, 0.30f)));
@@ -1090,6 +1178,63 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         drawMesh(p, mMVP, mModel, mColorMul, mEmit, cyl, tmpModel, r, g, b, emit);
     }
 
+    private void drawLimb(int p, Mat4 yawT, float hipX, float hipY, float hipZ, float swing,
+                          float downY, float sx, float sy, float sz, float r, float g, float b) {
+        Mat4 m = Mat4.multiply(yawT, Mat4.translation(hipX, hipY, hipZ));
+        m.mul(Mat4.rotX(swing));
+        m.mul(Mat4.translation(0f, downY, 0f));
+        m.mul(Mat4.scale(sx, sy, sz));
+        drawMesh(p, mMVP, mModel, mColorMul, mEmit, box, m, r, g, b, 0.04f);
+    }
+
+    private void drawPlayer(int p) {
+        if (menuMode || logic.phase == GameLogic.PH_OVER) return;
+        float yaw = logic.playerYaw;
+        float walk = logic.walkAmt;
+        float ph = logic.walkPhase;
+        float swing = (float) Math.sin(ph) * 0.62f * walk;
+        float bob = Math.abs((float) Math.sin(ph)) * 0.045f * walk;
+        Mat4 ry = Mat4.multiply(Mat4.translation(logic.playerX, GameLogic.DOCK_TOP_Y, logic.playerZ), Mat4.rotY(-yaw));
+        float[] jacket = {0.15f, 0.40f, 0.62f};
+        float[] vest = {0.90f, 0.42f, 0.14f};
+        float[] pants = {0.13f, 0.19f, 0.29f};
+        float[] skin = {0.86f, 0.66f, 0.50f};
+        float[] hat = {0.64f, 0.51f, 0.30f};
+        // legs
+        drawLimb(p, ry, -0.15f, 0.86f + bob, 0f, swing, -0.43f, 0.21f, 0.86f, 0.24f, pants[0], pants[1], pants[2]);
+        drawLimb(p, ry, 0.15f, 0.86f + bob, 0f, -swing, -0.43f, 0.21f, 0.86f, 0.24f, pants[0], pants[1], pants[2]);
+        // torso and vest
+        Mat4 torso = Mat4.multiply(ry, Mat4.translation(0f, 1.17f + bob, 0f));
+        torso.mul(Mat4.scale(0.50f, 0.62f, 0.30f));
+        drawMesh(p, mMVP, mModel, mColorMul, mEmit, box, torso, jacket[0], jacket[1], jacket[2], 0.04f);
+        Mat4 vestM = Mat4.multiply(ry, Mat4.translation(0f, 1.18f + bob, 0f));
+        vestM.mul(Mat4.scale(0.54f, 0.42f, 0.34f));
+        drawMesh(p, mMVP, mModel, mColorMul, mEmit, box, vestM, vest[0], vest[1], vest[2], 0.04f);
+        // head
+        Mat4 head = Mat4.multiply(ry, Mat4.translation(0f, 1.62f + bob, 0f));
+        head.mul(Mat4.scale(0.34f, 0.38f, 0.34f));
+        drawMesh(p, mMVP, mModel, mColorMul, mEmit, sphere, head, skin[0], skin[1], skin[2], 0.04f);
+        // hat
+        Mat4 brim = Mat4.multiply(ry, Mat4.translation(0f, 1.81f + bob, 0f));
+        brim.mul(Mat4.scale(0.56f, 0.06f, 0.56f));
+        drawMesh(p, mMVP, mModel, mColorMul, mEmit, cyl, brim, hat[0], hat[1], hat[2], 0.04f);
+        Mat4 crown = Mat4.multiply(ry, Mat4.translation(0f, 1.92f + bob, 0f));
+        crown.mul(Mat4.scale(0.30f, 0.18f, 0.30f));
+        drawMesh(p, mMVP, mModel, mColorMul, mEmit, cyl, crown, hat[0], hat[1], hat[2], 0.04f);
+        // nose (shows the facing direction)
+        Mat4 nose = Mat4.multiply(ry, Mat4.translation(0f, 1.60f + bob, -0.19f));
+        nose.mul(Mat4.scale(0.08f, 0.08f, 0.11f));
+        drawMesh(p, mMVP, mModel, mColorMul, mEmit, box, nose, skin[0] * 0.92f, skin[1] * 0.88f, skin[2] * 0.88f, 0.04f);
+        // arms
+        drawLimb(p, ry, -0.32f, 1.43f + bob, 0f, -swing * 0.85f, -0.32f, 0.16f, 0.64f, 0.18f, jacket[0], jacket[1], jacket[2]);
+        // right arm reaches forward to hold the rod
+        Mat4 rightArm = Mat4.multiply(ry, Mat4.translation(0.32f, 1.43f + bob, 0f));
+        rightArm.mul(Mat4.rotX(1.12f));
+        rightArm.mul(Mat4.translation(0f, -0.30f, 0f));
+        rightArm.mul(Mat4.scale(0.16f, 0.60f, 0.18f));
+        drawMesh(p, mMVP, mModel, mColorMul, mEmit, box, rightArm, jacket[0], jacket[1], jacket[2], 0.04f);
+    }
+
     private void drawFish(GameLogic.Fish f) {
         Definitions.FishSpecies sp = Definitions.FISH[f.species];
         float yaw = f.yaw;
@@ -1136,6 +1281,15 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         GLES20.glUniform1f(wFogStart, fogStart);
         GLES20.glUniform1f(wFogDensity, fogDensity);
         GLES20.glUniform1f(wRain, rainAmt);
+        float rpx, rpz, ramp;
+        if ((logic.phase == GameLogic.PH_FIGHT || logic.phase == GameLogic.PH_CAUGHT) && logic.target != null) {
+            rpx = logic.target.x; rpz = logic.target.z; ramp = 1.9f;
+        } else {
+            rpx = logic.bobberX; rpz = logic.bobberZ;
+            ramp = logic.phase == GameLogic.PH_BITE ? 1.7f : 1.0f;
+        }
+        GLES20.glUniform2f(wRipplePos, rpx, rpz);
+        GLES20.glUniform1f(wRippleAmt, ramp * (0.55f + 0.45f * dayFactor));
         GLES20.glEnableVertexAttribArray(0);
         GLES20.glDisableVertexAttribArray(1);
         GLES20.glDisableVertexAttribArray(2);
@@ -1163,12 +1317,13 @@ public class SceneRenderer implements GLSurfaceView.Renderer {
         GLES20.glUniform1f(ptSize, 16f * pointScale);
         GLES20.glEnableVertexAttribArray(0);
         GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, 7 * 4, pointBuffer);
-        GLES20.glEnableVertexAttribArray(1);
+        // aColor is bound to location 2 in program()
+        GLES20.glEnableVertexAttribArray(2);
         pointBuffer.position(3);
-        GLES20.glVertexAttribPointer(1, 4, GLES20.GL_FLOAT, false, 7 * 4, pointBuffer);
+        GLES20.glVertexAttribPointer(2, 4, GLES20.GL_FLOAT, false, 7 * 4, pointBuffer);
         pointBuffer.position(0);
         GLES20.glDrawArrays(GLES20.GL_POINTS, 0, count);
-        GLES20.glDisableVertexAttribArray(1);
+        GLES20.glDisableVertexAttribArray(2);
         GLES20.glDepthMask(true);
         GLES20.glDisable(GLES20.GL_BLEND);
     }

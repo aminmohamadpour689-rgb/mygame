@@ -18,7 +18,7 @@ public class SoundEngine {
     private static final int BLOCK = 512;
     private static final int MAX_VOICES = 10;
 
-    private AudioTrack track;
+    private volatile AudioTrack track;
     private Thread thread;
     private volatile boolean running = false;
     private volatile float musicVol = 0.7f, sfxVol = 0.8f;
@@ -64,7 +64,8 @@ public class SoundEngine {
                     render(buf);
                     if (track != null) track.write(buf, 0, BLOCK);
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                android.util.Log.w("SoundEngine", "Audio synth thread stopped", t);
             } finally {
                 try {
                     if (track != null) { track.stop(); track.release(); }
@@ -79,7 +80,7 @@ public class SoundEngine {
     public void release() {
         running = false;
         AudioTrack t = track;
-        try { if (t != null) t.pause(); } catch (Throwable ignored) {}
+        try { if (t != null) { t.pause(); t.flush(); } } catch (Throwable ignored) {}
         thread = null;
     }
 
