@@ -1022,6 +1022,7 @@ public class GameLogic {
                 s.prize = c.coins;
                 s.xpBonus = c.xp;
                 st.challengeClaimed[challengeId] = true;
+                st.totalEarned += c.coins;
             }
         }
         if (s.prize > 0) st.money += s.prize;
